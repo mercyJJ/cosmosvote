@@ -128,6 +128,9 @@ If the automated workflow is unavailable, cut a release by hand:
 
 ## [Unreleased]
 
+### Added
+- Status filter tabs above the proposal list with per-status counts, keyboard navigation and URL sync (`?status=`) (#541)
+
 ---
 
 ## [1.0.0] — 2026-05-17
