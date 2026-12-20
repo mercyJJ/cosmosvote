@@ -2,16 +2,23 @@
 set -uo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
-# check_env_example.sh — Validate that .env.example files contain every env var
-# referenced in the application source code.
+# check_env_example.sh — Validate that .env.example files stay in sync with
+# the env vars referenced in the application source code, in both directions:
+# every referenced var must be listed, and every listed var must still be
+# referenced (stale entries fail). For the backend, "referenced" includes the
+# Zod schema keys in backend/src/env.ts, not just process.env.* reads. The
+# root .env.example is checked for stale entries against scripts/*.sh (its
+# vars are deployment-script inputs, so the missing direction does not apply:
+# shell scripts also use many internal variables).
 #
 # Usage:
 #   scripts/check_env_example.sh          # check all services
 #   scripts/check_env_example.sh backend   # check a single service
 #
 # Exit codes:
-#   0 — all referenced env vars are present in the corresponding .env.example
-#   1 — one or more referenced env vars are missing from .env.example
+#   0 — .env.example files are in sync with the referenced env vars
+#   1 — a referenced var is missing from, or a stale var is listed in,
+#       a .env.example file (or a listed var is undocumented)
 #
 # False-positive suppression:
 #   Add a comment in the source file on the same line as the env reference:
@@ -140,15 +147,28 @@ get_source_vars() {
   [[ -d "$src_dir" ]] || return 0
 
   if [[ "$pattern" == "node" ]]; then
-    # TypeScript / JavaScript: process.env.* and import.meta.env.*
-    grep -rohE 'process\.env\.[A-Z][A-Z0-9_]*|import\.meta\.env\.[A-Z][A-Z0-9_]*' \
-      "$src_dir" \
-      --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
-      --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=__tests__ \
-      --exclude='*.test.*' --exclude='*.spec.*' \
-    | sed -E 's/process\.env\.//; s/import\.meta\.env\.//' \
-    | sort -u
-  elif [[ "$pattern" == "shell" ]]; then
+    # TypeScript / JavaScript: process.env.*, import.meta.env.*, and reads
+    # through a validated env object (env.*), plus the Zod schema keys
+    # declared in env.ts (e.g. backend/src/env.ts) — schema keys are env
+    # vars even though nothing reads them via process.env.* directly.
+    {
+      grep -rohE 'process\.env\.[A-Z][A-Z0-9_]*|import\.meta\.env\.[A-Z][A-Z0-9_]*' \
+        "$src_dir" \
+        --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
+        --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=__tests__ \
+        --exclude='*.test.*' --exclude='*.spec.*' \
+      | sed -E 's/process\.env\.//; s/import\.meta\.env\.//'
+      grep -rohE '(^|[^A-Za-z0-9_.])env\.[A-Z][A-Z0-9_]*' \
+        "$src_dir" \
+        --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
+        --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=__tests__ \
+        --exclude='*.test.*' --exclude='*.spec.*' \
+      | grep -oE 'env\.[A-Z][A-Z0-9_]*' | sed -E 's/^env\.//'
+      if [[ -f "$src_dir/env.ts" ]]; then
+        grep -oE '^  [A-Z][A-Z0-9_]*:' "$src_dir/env.ts" | sed -E 's/^  //; s/:$//'
+      fi
+    } | sort -u
+  elif [[ "$pattern" == "shell" || "$pattern" == "root-shell" ]]; then
     # Shell scripts: ${VAR} and $VAR patterns
     grep -rohE '\$\{?([A-Z][A-Z0-9_]*)\}?' "$src_dir" \
       --include='*.sh' \
@@ -212,9 +232,18 @@ check_service() {
   done
 
   local missing=()
+  local stale=()
   local found=0
   local suppressed=0
 
+  declare -A source_map
+  for v in "${source_vars[@]}"; do
+    [[ -n "$v" ]] && source_map["$v"]=1
+  done
+
+  # Root .env.example holds deployment-script inputs; shell scripts use many
+  # internal variables, so only the stale direction is checked there.
+  if [[ "$pattern" != "root-shell" ]]; then
   for var in "${source_vars[@]}"; do
     [[ -z "$var" ]] && continue
     if is_builtin "$var"; then
@@ -230,20 +259,51 @@ check_service() {
       ((found++)) || true
     fi
   done
+  fi
 
-  if [[ ${#missing[@]} -eq 0 ]]; then
-    echo -e "${GREEN}  ✓ All ${found} referenced env var(s) are present in ${example_file}${NC}"
+  # Reverse direction: a var listed in .env.example but no longer referenced
+  # anywhere is stale documentation and fails the check.
+  for var in "${example_keys[@]}"; do
+    [[ -z "$var" ]] && continue
+    if is_builtin "$var"; then
+      continue
+    fi
+    if [[ -n "${supp_map[$var]:-}" ]]; then
+      ((suppressed++)) || true
+      continue
+    fi
+    if [[ -z "${source_map[$var]:-}" ]]; then
+      stale+=("$var")
+    elif [[ "$pattern" == "root-shell" ]]; then
+      ((found++)) || true
+    fi
+  done
+
+  if [[ ${#missing[@]} -eq 0 && ${#stale[@]} -eq 0 ]]; then
+    echo -e "${GREEN}  ✓ ${example_file} is in sync (${found} referenced env var(s))${NC}"
     [[ $suppressed -gt 0 ]] && echo -e "${YELLOW}  ℹ ${suppressed} false positive(s) suppressed${NC}"
-  else
+  fi
+  if [[ ${#stale[@]} -gt 0 ]]; then
+    echo -e "${RED}  ✗ ${#stale[@]} env var(s) in ${example_file} are not referenced in code (stale):${NC}"
+    for s in "${stale[@]}"; do
+      echo -e "${RED}    - ${s}${NC}"
+    done
+    echo ""
+    echo -e "  Remove the stale entr(ies), or suppress a deliberate one by adding"
+    echo -e "  this to ${example_file}:"
+    echo -e "    # env-check:ignore VAR_NAME"
+    exit_code=1
+  fi
+  if [[ ${#missing[@]} -gt 0 ]]; then
     echo -e "${RED}  ✗ ${#missing[@]} env var(s) referenced in code but missing from ${example_file}:${NC}"
     for m in "${missing[@]}"; do
       echo -e "${RED}    - ${m}${NC}"
     done
     echo ""
     echo -e "  To suppress a false positive, add this comment in the source file:"
-    echo -e "    // env-check:ignore ${m}"
+    echo -e "    // env-check:ignore VAR_NAME"
     echo -e "  Or add this to ${example_file}:"
-    echo -e "    # env-check:ignore ${m}"
+    echo -e "    # env-check:ignore VAR_NAME"
     exit_code=1
   fi
 }
@@ -252,6 +312,7 @@ check_service() {
 
 # Service definitions: name | source dir | .env.example path | pattern
 services=(
+  "root|${ROOT_DIR}/scripts|${ROOT_DIR}/.env.example|root-shell"
   "backend|${ROOT_DIR}/backend/src|${ROOT_DIR}/backend/.env.example|node"
   "frontend|${ROOT_DIR}/frontend/src|${ROOT_DIR}/frontend/.env.example|node"
   "notification-service|${ROOT_DIR}/notification-service/src|${ROOT_DIR}/notification-service/.env.example|node"
@@ -269,7 +330,7 @@ if [[ $# -gt 0 ]]; then
   done
   if [[ ${#filtered[@]} -eq 0 ]]; then
     echo "Unknown service: $filter"
-    echo "Available: backend frontend notification-service root-scripts"
+    echo "Available: root backend frontend notification-service"
     exit 1
   fi
   services=("${filtered[@]}")
@@ -293,9 +354,9 @@ done
 
 echo ""
 if [[ $exit_code -eq 0 ]]; then
-  echo -e "${GREEN}✓ All .env.example files are complete and documented.${NC}"
+  echo -e "${GREEN}✓ All .env.example files are in sync and documented.${NC}"
 else
-  echo -e "${RED}✗ Some .env.example files are missing referenced env vars or documentation.${NC}"
+  echo -e "${RED}✗ Some .env.example files are out of sync with the code or documentation.${NC}"
   echo -e "${RED}  See above for details.${NC}"
 fi
 

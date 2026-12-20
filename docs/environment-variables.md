@@ -128,6 +128,34 @@ The optional token faucet is only for testnet and staging. **Never use a mainnet
 | `FAUCET_TOKEN_DECIMALS` | ❌ | `7` | Token decimal places (used for display only). |
 | `FAUCET_DB_PATH` | ❌ | `/data/faucet.sqlite` | Path to the SQLite database for faucet claim tracking. Mount durable storage here in container deployments. |
 
+### Additional Backend Variables
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `ALLOWED_ORIGINS` | ❌ | — | Comma-separated list of allowed CORS origins. Required in production; no wildcard is ever used. |
+| `ALLOWED_CONTRACT_IDS` | ❌ | — | Comma-separated additional contract IDs allowed as subscription targets (`GOVERNANCE_CONTRACT_ID` and `TOKEN_CONTRACT_ID` are always allowed). |
+| `WEBHOOK_SECRET` | ❌ | — | Shared secret used to HMAC-SHA256 sign outgoing webhook payloads (`X-CosmosVote-Signature` header). |
+| `VERSION` | ❌ | `unknown` | Semantic version of the running build, surfaced by `GET /version`. Injected at build time. |
+| `COMMIT_SHA` | ❌ | `unknown` | Git commit SHA of the running build, surfaced by `GET /version`. Injected at build time. |
+| `BUILD_DATE` | ❌ | `unknown` | ISO-8601 build timestamp, surfaced by `GET /version`. Injected at build time. |
+| `HORIZON_MAX_RETRIES` | ❌ | `5` | Max retries for Horizon/RPC watcher requests. |
+| `WATCHER_MAX_RETRIES` | ❌ | `5` | Max retries for the contract watcher before giving up. |
+| `AUDIT_LOG_PATH` | ❌ | `./data/audit.log` | Path to the append-only admin audit log file. |
+| `AUDIT_LOG_MAX_BYTES` | ❌ | `104857600` | Rotate the audit log once it exceeds this size in bytes (100 MiB). |
+| `AUDIT_LOG_RETENTION_DAYS` | ❌ | `30` | Days rotated (gzipped) audit logs are retained. |
+| `FAUCET_IP_COOLDOWN_MS` | ❌ | `86400000` | Per-IP faucet claim cooldown in milliseconds (24 hours). IPs are stored hashed. |
+| `FAUCET_IP_MAX` | ❌ | `1` | Max faucet claims per IP within the cooldown window. |
+| `FAUCET_IP_HASH_SECRET` | ❌ | — | HMAC secret used to hash faucet claim IPs. A random secret is generated at startup if unset. |
+| `AWS_REGION` | ❌ | — | AWS region for Secrets Manager lookups (faucet key source). |
+| `AWS_DEFAULT_REGION` | ❌ | — | Fallback AWS region if `AWS_REGION` is unset. |
+| `RATE_LIMIT_MAX` | ❌ | `100` | Maximum requests allowed within the rate-limit window. |
+| `RATE_LIMIT_WINDOW_MS` | ❌ | `60000` | Rate-limit window in milliseconds. |
+| `REQUEST_TIMEOUT_MS` | ❌ | `30000` | Per-request timeout in milliseconds. |
+| `SHUTDOWN_TIMEOUT_MS` | ❌ | `10000` | Grace period (ms) to finish in-flight work on shutdown. |
+| `METRICS_TOKEN` | ❌ | — | Bearer token required for the `/metrics` endpoint. Leave empty to disable it. |
+| `DATABASE_URL` | ❌ | — | Database connection string for local development. |
+| `DB_PATH` | ❌ | — | SQLite database path (use `FAUCET_DB_PATH` for faucet data). |
+
 ---
 
 ## Notification Service Variables (`notification-service/.env`)
@@ -187,6 +215,15 @@ Used when a subscriber has an `email` field set.
 
 ---
 
+### Additional Notification Variables
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `WEBHOOK_SIGNING_SECRET` | ❌ | — | Secret used to HMAC-SHA256 sign webhook deliveries (`X-CosmosVote-Signature` header). |
+| `MAX_BODY_BYTES` | ❌ | `65536` | Maximum allowed size (bytes) for JSON request bodies; larger requests get HTTP 413. |
+| `PROPOSAL_URL_TEMPLATE` | ❌ | — | URL template for proposal deep links; `{proposal_id}` is replaced with the actual proposal ID. |
+| `API_KEY_STORE_PATH` | ❌ | `data/api-keys.json` | Path to the JSON file persisting API keys. |
+
 ## Keeper Service Variables (`keeper-service/.env`)
 
 The keeper service automatically finalises proposals that have expired.
@@ -236,6 +273,14 @@ Vite exposes only variables prefixed with `VITE_` to the browser bundle.
 | `VITE_GOVERNANCE_CONTRACT_ID` | ✅ | — | Governance contract address (`C...`, 56 chars). |
 | `VITE_TOKEN_CONTRACT_ID` | ✅ | — | Token contract address (`C...`, 56 chars). |
 | `VITE_STELLAR_RPC_URL` | ❌ | — | Optional override for the Soroban RPC endpoint used by the frontend. If unset, the frontend uses the default for the configured `VITE_NETWORK`. |
+| `VITE_TREASURY_CONTRACT_ID` | ❌ | — | Optional treasury contract address; leave blank if not deployed. |
+| `VITE_FAUCET_API_URL` | ❌ | — | HTTPS origin of the separately deployed testnet faucet API. |
+| `VITE_TALLY_POLL_INTERVAL` | ❌ | `15000` | Tally polling interval in milliseconds while a proposal is Active. |
+| `VITE_ADMIN_ADDRESS` | ❌ | — | Admin address shown in the UI. |
+| `VITE_ANALYTICS_ENABLED` | ❌ | `false` | Set to `true` to enable anonymous usage analytics. |
+| `VITE_ANALYTICS_ENDPOINT` | ❌ | — | Analytics endpoint URL (only used when `VITE_ANALYTICS_ENABLED=true`). |
+| `VITE_NOTIFICATION_SERVICE_URL` | ❌ | — | Notification service URL for subscribing to on-chain event alerts. |
+| `VITE_TOKEN_SYMBOL` | ❌ | `CVT` | Token symbol shown in the UI. |
 
 The frontend validates these at startup via `validateConfig()` in `src/config.ts` and shows a clear error banner if they are missing or malformed.
 
@@ -374,7 +419,7 @@ The frontend performs its own validation on startup via `src/config.ts`.
 
 ### `.env.example` Documentation Check (CI Pre-flight)
 
-`scripts/check_env_example.sh` verifies that every variable declared in the `.env.example` files is also documented in this file. It runs as a **required CI step before any deploy step** in the deploy workflows, so a variable that is added to `.env.example` but never documented (and therefore never propagated to CI secrets or staging configs) fails the build instead of breaking a deployment.
+`scripts/check_env_example.sh` verifies that the `.env.example` files stay in sync with the code in both directions — every referenced variable is listed, and every listed variable is still referenced — and that every declared variable is also documented in this file. For the backend, referenced variables include the Zod schema keys in `backend/src/env.ts`; the root `.env.example` is checked for stale entries against `scripts/*.sh`. It runs as a **required CI step before any deploy step** in the deploy workflows, so a variable that is added to `.env.example` but never documented (and therefore never propagated to CI secrets or staging configs) fails the build instead of breaking a deployment.
 
 Run it locally before opening a PR that touches environment variables:
 
@@ -384,7 +429,8 @@ bash scripts/check_env_example.sh
 
 **What it checks:**
 
-- Every variable name listed in the root `.env.example`, `backend/.env.example`, `frontend/.env.example`, `notification-service/.env.example`, and `keeper-service/.env.example` appears in this document.
+- Every variable referenced in code (including `backend/src/env.ts` schema keys) is listed in the matching `.env.example`, and no `.env.example` entry is stale (unreferenced) — the root `.env.example` is checked for stale entries against `scripts/*.sh`.
+- Every variable name listed in the root `.env.example`, `backend/.env.example`, `frontend/.env.example`, and `notification-service/.env.example` appears in this document.
 - Commented-out example lines and blank lines in the `.env.example` files are ignored.
 
 **If it fails**, the output lists each undocumented variable by name, for example:
