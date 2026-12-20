@@ -4,6 +4,8 @@
 [![CodeQL](https://github.com/mercyJJ/cosmosvote/actions/workflows/codeql.yml/badge.svg)](https://github.com/mercyJJ/cosmosvote/actions/workflows/codeql.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.md)
+[![Testnet: Deployed](https://img.shields.io/badge/testnet-deployed-brightgreen.svg)](#project-status)
+[![Mainnet: TBD](https://img.shields.io/badge/mainnet-TBD-lightgrey.svg)](#project-status)
 
 Soroban smart contracts for **CosmosVote** — decentralized on-chain governance and voting on the Stellar blockchain.
 
@@ -20,9 +22,28 @@ CosmosVote enables DAOs, protocols, and communities to create proposals, cast to
 
 ---
 
+## Project Status
+
+_Last updated: 21 December 2026_
+
+| Area | Status |
+|------|--------|
+| Audit | ✅ Complete — governance and token contracts (v1.0.0) audited by OtterSec on 2026-05-16; see [AUDIT.md](./AUDIT.md) |
+| Testnet | ✅ Deployed |
+| Mainnet | 🚧 TBD — not yet deployed |
+
+### Known limitations
+
+- **Mainnet deployment is still TBD.** A step-by-step mainnet deployment guide is tracked in [#570](https://github.com/mercyJJ/cosmosvote/issues/570).
+- **Audit scope is limited to the contracts.** The completed audit covers `contracts/governance/src/` and `contracts/token/src/`; the frontend, deployment scripts, and off-chain indexers were out of scope (see [AUDIT.md](./AUDIT.md)).
+- **No video walkthrough yet.** The Demo section above links the written proposal-lifecycle guide while a recorded walkthrough is still coming soon.
+
+---
+
 ## Table of Contents
 
 - [Demo](#demo)
+- [Project Status](#project-status)
 - [Project Overview](#project-overview)
 - [Architecture.](#architecture)
 - [Features](#features)
