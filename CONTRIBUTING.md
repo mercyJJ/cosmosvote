@@ -110,6 +110,13 @@ Open a GitHub Discussion or Issue tagged `enhancement`. Describe the use case an
 
 ## Pull Request Requirements
 
+Every pull request starts from the
+[code review checklist template](.github/pull_request_template.md), which
+GitHub loads automatically when you open a PR. Authors self-review against
+it before requesting review, and reviewers confirm each applicable item —
+tests, docs, no hardcoded secrets, error handling, accessibility for
+frontend changes, and gas cost for contract changes — before approving.
+
 - [ ] All tests pass (`make test`)
 - [ ] No Clippy warnings (`make lint`)
 - [ ] Code is formatted (`make fmt-check`)
